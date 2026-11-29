@@ -511,3 +511,15 @@ def test_deploy_publishes_private_dataset_before_notebook_submission(project, mo
     monkeypatch.setattr(k, 'api', lambda _: client)
     assert k.main(['deploy', str(settings)]) == 0
     assert calls == ['publish', 'submit']
+
+
+def test_tpu_metadata_enables_only_the_selected_accelerator_family(project):
+    _, settings, config = project
+    selected = {**config, 'gpu': 'TpuV5E8'}
+    directory, record = k.prepare(settings, selected, 'research')
+    metadata = json.loads((directory / 'kernel-metadata.json').read_text())
+    assert metadata['enable_gpu'] is False
+    assert metadata['enable_tpu'] is True
+    assert metadata['machine_shape'] == 'TpuV5E8'
+    _, continued = k.prepare(settings, config, 'research', record)
+    assert continued['configuration']['gpu'] == 'TpuV5E8'

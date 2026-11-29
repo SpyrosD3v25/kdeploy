@@ -239,7 +239,9 @@ def prepare(settings, project, profile, previous=None):
         sources.append(previous['kernel'])
     write(directory / 'kernel-metadata.json', {'id': record['kernel'], 'title': record['kernel'].split('/')[1],
         'code_file': 'kernel.ipynb', 'language': 'python', 'kernel_type': 'notebook', 'is_private': True,
-        'enable_gpu': bool(project['gpu']), 'enable_internet': True, 'machine_shape': project['gpu'],
+        'enable_gpu': bool(project['gpu']) and not project['gpu'].lower().startswith('tpu'),
+        'enable_tpu': bool(project['gpu']) and project['gpu'].lower().startswith('tpu'),
+        'enable_internet': True, 'machine_shape': project['gpu'],
         'dataset_sources': list(dict.fromkeys([*project['datasets'], *([secrets_dataset] if secrets_dataset else [])])),
         'kernel_sources': list(dict.fromkeys(sources))})
     record['state'] = 'prepared'
