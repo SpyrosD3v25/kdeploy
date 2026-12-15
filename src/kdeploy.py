@@ -293,6 +293,14 @@ def download(client, record, target):
 
 
 def main(argv=None):
+    effective = sys.argv[1:] if argv is None else argv
+    if effective and effective[0] == 'colab':
+        import colab_client
+        try:
+            return colab_client.main(effective[1:], sys.modules[__name__])
+        except (OSError, ValueError, KeyError, RuntimeError, subprocess.CalledProcessError, yaml.YAMLError) as error:
+            print(f'kdeploy colab: {error}', file=sys.stderr)
+            return 1
     parser = argparse.ArgumentParser(prog='kdeploy', description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
     hydrate_parser = commands.add_parser('hydrate')

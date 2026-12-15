@@ -118,3 +118,19 @@ python -m pytest
 ```
 
 The declared dependencies include Kaggle 2.2.1 or newer for accelerator quota checks. Account activity checks cover kdeploy-tracked runs, not notebooks started elsewhere.
+
+## Experimental Colab backend
+
+Install Google's official CLI (`uv tool install google-colab-cli`) and authenticate using its normal interactive flow (e.g. `colab usage`). Colab billing and accelerator availability depend on your account. The backend uses the existing registered project, snapshots and output manifests, but keeps state under the separate `colab/` directory in KDeploy's state root.
+
+```bash
+kdeploy colab usage
+kdeploy colab deploy settings.yaml --cpu --dry-run
+kdeploy colab deploy settings.yaml --gpu T4
+kdeploy colab status RUN_ID
+kdeploy colab logs RUN_ID
+kdeploy colab download RUN_ID
+kdeploy colab cancel RUN_ID
+```
+
+The deploy command is foreground/blocking; use a separate terminal for status. It exports finalized artifacts and releases the named session on exit. If cleanup fails, inspect the session and use cancel. The MVP rejects Kaggle attachments and project secrets rather than silently dropping them. Automatic continuation, remote checkpoint recovery, concurrent cancellation coordination and account routing are not implemented. Live authenticated validation is required before production use. No existing Kaggle command changes its behavior.

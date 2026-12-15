@@ -17,7 +17,7 @@ kdeploy = "kdeploy:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
-py-modules = ["kdeploy", "remote", "database", "kaggle_client"]
+py-modules = ["kdeploy", "remote", "database", "kaggle_client", "colab_client"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
