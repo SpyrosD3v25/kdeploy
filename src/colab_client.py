@@ -3,6 +3,9 @@ import argparse
 import base64
 import hashlib
 import json
+import os
+import sys
+import tempfile
 import subprocess
 import uuid
 from datetime import UTC, datetime
@@ -12,7 +15,9 @@ from remote import inside, sha
 
 
 def cli(*args):
-    return subprocess.run(['colab', *map(str, args)], check=True)
+    sibling = Path(sys.executable).with_name('colab')
+    executable = str(sibling) if sibling.is_file() else 'colab'
+    return subprocess.run([executable, *map(str, args)], check=True)
 
 
 def main(argv, core):
@@ -65,8 +70,7 @@ def main(argv, core):
     project = dict(project)
     if project.get('datasets') or project.get('kernels'):
         raise ValueError('Colab does not support Kaggle dataset/kernel attachments; use project setup')
-    if core.read_secrets(Path(project['root'])) is not None:
-        raise ValueError('Colab MVP does not transfer project secrets; configure them separately')
+    secrets = core.read_secrets(Path(project['root']))
     if args.command is not None:
         project['command'] = args.command
     if args.setup is not None:
@@ -99,7 +103,13 @@ def main(argv, core):
     }
     core.write(directory / 'run.json', record)
     launcher = directory / 'launch.py'
-    launcher.write_text(Path(__file__).with_name('remote.py').read_text() +
+    secret_path = '/content/.' + session + '-secrets.json'
+    prelude = ''
+    if secrets is not None:
+        prelude = f'\nsecret_file = Path({secret_path!r})\ntry:\n    os.environ.update(json.loads(secret_file.read_text()))\nfinally:\n    secret_file.unlink(missing_ok=True)\n'
+        # Preserve the Kaggle launcher's secret precedence over project env.
+        project['env'] = {key: value for key, value in project['env'].items() if key not in secrets}
+    launcher.write_text(Path(__file__).with_name('remote.py').read_text() + prelude +
                         f'\nrun({base64.b64encode(payload).decode()!r}, {record!r}, {project!r}, '
                         f'work=Path({work!r}))\n')
     print(identifier, directory, flush=True)
@@ -115,6 +125,13 @@ def main(argv, core):
         record['state'] = 'running'
         core.write(directory / 'run.json', record)
         try:
+            if secrets is not None:
+                with tempfile.TemporaryDirectory() as temporary:
+                    path = Path(temporary) / 'secrets.json'
+                    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+                    with os.fdopen(fd, 'w') as stream:
+                        json.dump(secrets, stream)
+                    cli('upload', '-s', session, path, secret_path)
             cli('exec', '-s', session, '-f', launcher)
         finally:
             # Export finalized outputs even when the project command fails.
@@ -126,6 +143,9 @@ def main(argv, core):
                 archive.extractall(directory, filter='data')
             (directory / 'kdeploy-output').rename(directory / 'output')
             verify(directory, record)
+        result = json.loads((directory / 'output' / 'run.json').read_text())
+        if result.get('returncode') != 0:
+            raise RuntimeError('remote project command failed; inspect saved logs')
         record['state'] = 'complete'
     except BaseException:
         record['state'] = 'failed'
@@ -133,6 +153,11 @@ def main(argv, core):
     finally:
         if allocated:
             try:
+                if secrets is not None:
+                    try:
+                        cli('rm', '-s', session, secret_path)
+                    except (OSError, subprocess.CalledProcessError):
+                        pass  # The launcher normally deletes this file; stop releases the VM.
                 cli('stop', '-s', session)
             except BaseException:
                 record['state'] = 'needs_cleanup'
